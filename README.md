@@ -4,7 +4,7 @@
 
 Expose your local development server to the internet with a secure, time-limited URL, or **securely share your screen** straight from the terminal. Perfect for testing webhooks, sharing work-in-progress with clients, quick demos, or **developing APIs**. You can send requests to your local API endpoints directly using **curl**, **Postman**, or any other HTTP client via the public URL.
 
-> **Note:** A free public instance is available at [ssrok.vercel.app](https://ssrok.vercel.app). Please be aware that this runs on a free tier infrastructure, which may experience cold starts or resource limitations.
+> **Note:** A free public instance is available at [ssrok.onrender.com](https://ssrok.onrender.com). Please be aware that this runs on a free tier infrastructure, which may experience cold starts or resource limitations.
 
 ![Go](https://img.shields.io/badge/Go-1.25+-00ADD8?style=flat&logo=go)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)

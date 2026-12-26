@@ -14,10 +14,10 @@ func TestPublicHost(t *testing.T) {
 		forwarded string
 		want      string
 	}{
-		{"forwarded host wins", "internal:36553", "ssrok.vercel.app", "ssrok.vercel.app"},
+		{"forwarded host wins", "internal:36553", "ssrok.onrender.com", "ssrok.onrender.com"},
 		{"first forwarded value", "internal", "a.example.com, b.example.com", "a.example.com"},
 		{"request host", "localhost:8080", "", "localhost:8080"},
-		{"invalid forwarded falls back to host", "ssrok.vercel.app", "evil.com/<x>", "ssrok.vercel.app"},
+		{"invalid forwarded falls back to host", "ssrok.onrender.com", "evil.com/<x>", "ssrok.onrender.com"},
 		{"all invalid uses config", "bad host", "", "ssrok.example.com:36553"},
 	}
 
