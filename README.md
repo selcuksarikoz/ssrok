@@ -4,7 +4,7 @@
 
 Expose your local development server to the internet with a secure, time-limited URL, or **securely share your screen** straight from the terminal. Perfect for testing webhooks, sharing work-in-progress with clients, quick demos, or **developing APIs**. You can send requests to your local API endpoints directly using **curl**, **Postman**, or any other HTTP client via the public URL.
 
-> **Note:** A free public instance is available at [ssrok.onrender.com](https://ssrok.onrender.com). Please be aware that this runs on a free tier infrastructure, which may experience cold starts or resource limitations.
+> **Note:** A free public instance is available at [ssrok.vercel.app](https://ssrok.vercel.app). Please be aware that this runs on a free tier infrastructure, which may experience cold starts or resource limitations.
 
 ![Go](https://img.shields.io/badge/Go-1.25+-00ADD8?style=flat&logo=go)
 ![License](https://img.shields.io/badge/License-MIT-green.svg)
@@ -257,6 +257,7 @@ To ensure the stability and security of the shared tunnel infrastructure, the fo
 | `SSROK_SERVER`     | `localhost` | Public hostname       |
 | `SSROK_ENABLE_TLS` | `false`     | Enable built-in TLS   |
 | `REDIS_HOST`       | (none)      | Redis URL, e.g. `redis://default:password@host:6379` (optional) |
+| `SSROK_COOKIE_SECRET` | (random) | Cookie signing key, min 32 characters. Set it so logins survive restarts and work across instances |
 
 `GET /healthy` returns `200 OK` and writes a keepalive timestamp to Redis (`ssrok:health:last`) so external monitors such as UptimeRobot can keep the Redis instance active.
 

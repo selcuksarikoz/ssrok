@@ -6,7 +6,11 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
+	"log"
 	"sync"
+
+	"ssrok/internal/constants"
+	"ssrok/internal/utils"
 )
 
 var (
@@ -16,12 +20,26 @@ var (
 
 func getCookieSigningKey() []byte {
 	signingKeyOnce.Do(func() {
-		cookieSigningKey = make([]byte, 32)
-		if _, err := rand.Read(cookieSigningKey); err != nil {
-			panic("failed to generate cookie signing key: " + err.Error())
-		}
+		cookieSigningKey = loadCookieSigningKey()
 	})
 	return cookieSigningKey
+}
+
+// loadCookieSigningKey uses SSROK_COOKIE_SECRET so cookies survive restarts, else a random key.
+func loadCookieSigningKey() []byte {
+	secret := utils.GetEnv(constants.EnvCookieSecret, "")
+	if len(secret) >= constants.MinCookieSecretLength {
+		return []byte(secret)
+	}
+	if secret != "" {
+		log.Printf("%s is shorter than %d characters, using a random key", constants.EnvCookieSecret, constants.MinCookieSecretLength)
+	}
+
+	key := make([]byte, constants.MinCookieSecretLength)
+	if _, err := rand.Read(key); err != nil {
+		panic("failed to generate cookie signing key: " + err.Error())
+	}
+	return key
 }
 
 func SignCookieValue(uuid string) string {

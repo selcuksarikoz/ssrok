@@ -61,6 +61,8 @@ const (
 	MinSessionDuration    = 5 * time.Minute
 	MaxSessionDuration    = 24 * time.Hour
 	SessionCookieName     = "ssrok_session"
+	EnvCookieSecret       = "SSROK_COOKIE_SECRET"
+	MinCookieSecretLength = 32
 	SessionCookieMaxAge   = 3600
 	SessionCookieSameSite = http.SameSiteStrictMode
 )
