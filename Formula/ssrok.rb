@@ -1,23 +1,23 @@
 class Ssrok < Formula
   desc "Blazing fast secure reverse proxy tunnel"
   homepage "https://github.com/selcuksarikoz/ssrok"
-  version "0.2.0"
+  version "0.3.0"
   
   if OS.mac?
     if Hardware::CPU.arm?
-      url "https://github.com/selcuksarikoz/ssrok/releases/download/v0.2.0/ssrok-darwin-arm64"
-      sha256 "b99d205603fa98b0a97f6f0ed0b5177e119c7ccf30a30b59570af0a341111ba6"
+      url "https://github.com/selcuksarikoz/ssrok/releases/download/v0.3.0/ssrok-darwin-arm64"
+      sha256 "93b6e81c37f922894da85207e986e48420b8162160e00abf5c595b6f68bb1d3f"
     else
-      url "https://github.com/selcuksarikoz/ssrok/releases/download/v0.2.0/ssrok-darwin-amd64"
-      sha256 "379ea139e01cfcb93377e865e457099ac6b0b1f1ad570687626d044e91ae5850"
+      url "https://github.com/selcuksarikoz/ssrok/releases/download/v0.3.0/ssrok-darwin-amd64"
+      sha256 "4cfe0c5d7a76ca60897de4c66317c5f65e987e0af82ad5c825102e8180b6fe4c"
     end
   elsif OS.linux?
     if Hardware::CPU.arm?
-      url "https://github.com/selcuksarikoz/ssrok/releases/download/v0.2.0/ssrok-linux-arm64"
-      sha256 "593d37824b67f6acb93620418e9e6f5dcaa2c0015486ba44ea711deab7233bfb"
+      url "https://github.com/selcuksarikoz/ssrok/releases/download/v0.3.0/ssrok-linux-arm64"
+      sha256 "e03739c164e6140a81baf22f94d0be7ca0e207436459199342953bde735bb01c"
     else
-      url "https://github.com/selcuksarikoz/ssrok/releases/download/v0.2.0/ssrok-linux-amd64"
-      sha256 "b1525993fb4e22ad3f9546bbc59c63a5017bd1dfa424ab5566790559da89a09e"
+      url "https://github.com/selcuksarikoz/ssrok/releases/download/v0.3.0/ssrok-linux-amd64"
+      sha256 "bdb63e229567f4e62aabb51c4e3b26f93afbc57dda505d434987606bd354d329"
     end
   end
 

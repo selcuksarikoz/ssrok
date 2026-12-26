@@ -1,26 +1,26 @@
 {
-  "version": "0.2.0",
-  "release_date": "2026-03-02",
+  "version": "0.3.0",
+  "release_date": "2026-12-26",
   "downloads": {
     "darwin": {
-      "arm64": "https://github.com/selcuksarikoz/ssrok/releases/download/v0.2.0/ssrok-darwin-arm64",
-      "amd64": "https://github.com/selcuksarikoz/ssrok/releases/download/v0.2.0/ssrok-darwin-amd64"
+      "arm64": "https://github.com/selcuksarikoz/ssrok/releases/download/v0.3.0/ssrok-darwin-arm64",
+      "amd64": "https://github.com/selcuksarikoz/ssrok/releases/download/v0.3.0/ssrok-darwin-amd64"
     },
     "linux": {
-      "arm64": "https://github.com/selcuksarikoz/ssrok/releases/download/v0.2.0/ssrok-linux-arm64",
-      "amd64": "https://github.com/selcuksarikoz/ssrok/releases/download/v0.2.0/ssrok-linux-amd64"
+      "arm64": "https://github.com/selcuksarikoz/ssrok/releases/download/v0.3.0/ssrok-linux-arm64",
+      "amd64": "https://github.com/selcuksarikoz/ssrok/releases/download/v0.3.0/ssrok-linux-amd64"
     },
     "windows": {
-      "amd64": "https://github.com/selcuksarikoz/ssrok/releases/download/v0.2.0/ssrok-windows-amd64.exe"
+      "amd64": "https://github.com/selcuksarikoz/ssrok/releases/download/v0.3.0/ssrok-windows-amd64.exe"
     }
   },
   "checksums": {
-    "darwin-arm64": "b99d205603fa98b0a97f6f0ed0b5177e119c7ccf30a30b59570af0a341111ba6",
-    "darwin-amd64": "379ea139e01cfcb93377e865e457099ac6b0b1f1ad570687626d044e91ae5850",
-    "linux-arm64": "593d37824b67f6acb93620418e9e6f5dcaa2c0015486ba44ea711deab7233bfb",
-    "linux-amd64": "b1525993fb4e22ad3f9546bbc59c63a5017bd1dfa424ab5566790559da89a09e",
-    "windows-amd64": "bc9dc2c30c60c218030663e730c9a3026bc6e5fc0489a1c1cc6e155d304d757f"
+    "darwin-arm64": "93b6e81c37f922894da85207e986e48420b8162160e00abf5c595b6f68bb1d3f",
+    "darwin-amd64": "4cfe0c5d7a76ca60897de4c66317c5f65e987e0af82ad5c825102e8180b6fe4c",
+    "linux-arm64": "e03739c164e6140a81baf22f94d0be7ca0e207436459199342953bde735bb01c",
+    "linux-amd64": "bdb63e229567f4e62aabb51c4e3b26f93afbc57dda505d434987606bd354d329",
+    "windows-amd64": "99f2d78233c6a70683641aeb2e720b34195932f8d4238ee6493317d84ab2ad32"
   },
   "install_brew": "brew install ssrok",
-  "install_linux": "curl -fsSL https://github.com/selcuksarikoz/ssrok/releases/download/v0.2.0/ssrok-linux-amd64 -o ssrok && chmod +x ssrok"
+  "install_linux": "curl -fsSL https://github.com/selcuksarikoz/ssrok/releases/download/v0.3.0/ssrok-linux-amd64 -o ssrok && chmod +x ssrok"
 }
