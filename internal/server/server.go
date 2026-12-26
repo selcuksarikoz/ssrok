@@ -73,6 +73,16 @@ func NewServer() (*Server, error) {
 	return s, nil
 }
 
+// NewMux registers all server routes.
+func (s *Server) NewMux() *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc(constants.EndpointHealthy, s.HandleHealthy)
+	mux.HandleFunc(constants.EndpointRegister, s.HandleRegister)
+	mux.HandleFunc(constants.EndpointWebSocket, s.HandleWebSocket)
+	mux.HandleFunc(constants.EndpointRoot, s.HandleTunnel)
+	return mux
+}
+
 func (s *Server) Run() {
 	s.Host = utils.GetEnv("SSROK_SERVER", constants.DefaultHost)
 	s.Host = strings.TrimPrefix(s.Host, "http://")
@@ -86,13 +96,7 @@ func (s *Server) Run() {
 	certFile := utils.GetEnv("SSROK_CERT_FILE", "certs/server.crt")
 	keyFile := utils.GetEnv("SSROK_KEY_FILE", "certs/server.key")
 
-	mux := http.NewServeMux()
-	mux.HandleFunc(constants.EndpointHealthy, s.HandleHealthy)
-	mux.HandleFunc(constants.EndpointRegister, s.HandleRegister)
-	mux.HandleFunc(constants.EndpointWebSocket, s.HandleWebSocket)
-	mux.HandleFunc(constants.EndpointRoot, s.HandleTunnel)
-
-	var handler http.Handler = mux
+	var handler http.Handler = s.NewMux()
 	handler = RecoveryMiddleware(handler)
 	handler = CorsMiddleware(handler)
 	handler = security.SecurityHeaders(handler)

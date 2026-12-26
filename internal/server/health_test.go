@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"ssrok/internal/constants"
+
 	"ssrok/internal/session"
 )
 
@@ -84,5 +86,18 @@ func TestHandleHealthyHeadAndMethod(t *testing.T) {
 	s.HandleHealthy(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("expected 405, got %d", rec.Code)
+	}
+}
+
+func TestHealthRouteReturnsJSON(t *testing.T) {
+	s := &Server{Store: &healthFakeStore{}}
+	rec := httptest.NewRecorder()
+	s.NewMux().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, constants.EndpointHealthy, nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("expected application/json, got %q", ct)
 	}
 }
