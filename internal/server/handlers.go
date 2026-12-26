@@ -87,15 +87,7 @@ func (s *Server) HandleRegister(w http.ResponseWriter, r *http.Request) {
 	scheme := utils.GetScheme(r)
 	log.Printf("🌐 Detected scheme: %s (TLS: %v, X-Forwarded-Proto: %s)", scheme, r.TLS != nil, r.Header.Get("X-Forwarded-Proto"))
 
-	// Build host with port for URL
-	urlHost := s.Host
-	serverPort := s.Port
-	if !utils.IsStandardPort(scheme, serverPort) {
-		urlHost = s.Host + ":" + serverPort
-	}
-
-	var tunnelURL string
-	tunnelURL = utils.ConstructURL(scheme, urlHost, tunnelUUID)
+	tunnelURL := utils.ConstructURL(scheme, s.PublicHost(r, scheme), tunnelUUID)
 
 	resp := types.ConfigResponse{
 		UUID:      tunnelUUID,

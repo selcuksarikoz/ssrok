@@ -11,12 +11,18 @@ import (
 )
 
 var uuidRegex = regexp.MustCompile(constants.DefaultUUIDRegex)
+var hostRegex = regexp.MustCompile(constants.HostRegex)
 
 func ValidateUUID(uuid string) bool {
 	if uuid == "" {
 		return false
 	}
 	return uuidRegex.MatchString(strings.ToLower(uuid))
+}
+
+// ValidateHost checks a host[:port] value from request headers.
+func ValidateHost(host string) bool {
+	return hostRegex.MatchString(host)
 }
 
 func ValidateToken(token string) bool {

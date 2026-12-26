@@ -114,6 +114,7 @@ const (
 	MinTokenLength   = 32
 	AuthRetryTicker  = 5 * time.Minute
 	DefaultUUIDRegex = `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`
+	HostRegex        = `^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252}[A-Za-z0-9])?(?::[0-9]{1,5})?$`
 )
 
 var (
