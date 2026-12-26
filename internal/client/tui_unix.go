@@ -9,19 +9,16 @@ import (
 	"syscall"
 )
 
-func setupSignals(sigChan chan os.Signal) chan os.Signal {
-	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+func setupSignals() (<-chan os.Signal, <-chan os.Signal, func()) {
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT)
 
 	winchChan := make(chan os.Signal, 1)
 	signal.Notify(winchChan, syscall.SIGWINCH)
-	return winchChan
-}
 
-func handleWinch(winchChan chan os.Signal) bool {
-	select {
-	case <-winchChan:
-		return true
-	default:
-		return false
+	stop := func() {
+		signal.Stop(sigChan)
+		signal.Stop(winchChan)
 	}
+	return sigChan, winchChan, stop
 }

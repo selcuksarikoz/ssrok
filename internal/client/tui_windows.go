@@ -9,11 +9,12 @@ import (
 	"syscall"
 )
 
-func setupSignals(sigChan chan os.Signal) chan os.Signal {
-	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
-	return make(chan os.Signal) // empty channel that never receives
-}
+func setupSignals() (<-chan os.Signal, <-chan os.Signal, func()) {
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 
-func handleWinch(winchChan chan os.Signal) bool {
-	return false
+	stop := func() {
+		signal.Stop(sigChan)
+	}
+	return sigChan, nil, stop
 }

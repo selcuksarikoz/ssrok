@@ -23,7 +23,8 @@ func ConnectClient(wsURL string, targetAddr string, sessionID string, skipTLSVer
 		return nil, fmt.Errorf("failed to initialize logger: %w", err)
 	}
 
-	log.LogEvent(fmt.Sprintf("Connecting to WebSocket: %s", wsURL), localPort)
+	redactedWSURL := logger.RedactSecrets(wsURL)
+	log.LogEvent(fmt.Sprintf("Connecting to WebSocket: %s", redactedWSURL), localPort)
 
 	dialer := &websocket.Dialer{
 		ReadBufferSize:    constants.WSBufferSize,
@@ -33,7 +34,7 @@ func ConnectClient(wsURL string, targetAddr string, sessionID string, skipTLSVer
 	}
 
 	if skipTLSVerify {
-		log.LogEvent(fmt.Sprintf("TLS verify skip enabled for: %s", wsURL), localPort)
+		log.LogEvent(fmt.Sprintf("TLS verify skip enabled for: %s", redactedWSURL), localPort)
 		dialer.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	}
 

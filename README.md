@@ -256,8 +256,9 @@ To ensure the stability and security of the shared tunnel infrastructure, the fo
 | `PORT`             | `80`        | Server listen port    |
 | `SSROK_SERVER`     | `localhost` | Public hostname       |
 | `SSROK_ENABLE_TLS` | `false`     | Enable built-in TLS   |
-| `REDIS_HOST`       | (none)      | Redis host (optional) |
-| `REDIS_PORT`       | `6379`      | Redis port            |
+| `REDIS_HOST`       | (none)      | Redis URL, e.g. `redis://default:password@host:6379` (optional) |
+
+`GET /healthy` returns `200 OK` and writes a keepalive timestamp to Redis (`ssrok:health:last`) so external monitors such as UptimeRobot can keep the Redis instance active.
 
 ## API (Programmatic Usage)
 

@@ -19,6 +19,7 @@ import (
 
 	"ssrok/internal/constants"
 	"ssrok/internal/crypto"
+	"ssrok/internal/dashboard"
 	"ssrok/internal/types"
 	"ssrok/internal/utils"
 )
@@ -35,10 +36,10 @@ func (t *Tunnel) handleStream(stream net.Conn) {
 		msg, err := io.ReadAll(stream)
 		if err == nil && len(msg) > 0 {
 			msgStr := string(msg)
-			if t.SecurityCallback != nil && (strings.HasPrefix(msgStr, "🔒") || strings.HasPrefix(msgStr, "⛔")) {
-				t.SecurityCallback(msgStr)
-			} else if t.LogCallback != nil {
-				t.LogCallback(msgStr)
+			if sec := t.securityCallback(); sec != nil && (strings.HasPrefix(msgStr, "🔒") || strings.HasPrefix(msgStr, "⛔")) {
+				sec(msgStr)
+			} else if logCB := t.logCallback(); logCB != nil {
+				logCB(msgStr)
 			}
 		}
 		return
@@ -67,22 +68,25 @@ func (t *Tunnel) handleStream(stream net.Conn) {
 	// Update stats
 	atomic.AddInt64(&t.TotalReqs, 1)
 	atomic.AddInt64(&t.ActiveConns, 1)
-	if t.dashboard != nil {
-		t.dashboard.IncActive()
+	dash := t.currentDashboard()
+	if dash != nil {
+		dash.IncActive()
 	}
 	defer func() {
 		atomic.AddInt64(&t.ActiveConns, -1)
-		if t.dashboard != nil {
-			t.dashboard.DecActive()
+		if dash != nil {
+			dash.DecActive()
 		}
 	}()
 
 	startTime := time.Now()
 	logID := uuid.New().String()
+	captureBodies := dashboard.CaptureBodiesEnabled()
 
-	var requestLogBuf bytes.Buffer
-	requestLogger := &utils.LimitedBuffer{Buf: &requestLogBuf, Limit: constants.MaxLogBufferSize}
-	loggedStream := io.TeeReader(stream, requestLogger)
+	requestLogBuf := GetBytesBuffer()
+	defer PutBytesBuffer(requestLogBuf)
+	requestCapture := newCaptureWriter(requestLogBuf, captureBodies)
+	loggedStream := io.TeeReader(stream, requestCapture)
 
 	var localConn net.Conn
 	var err error
@@ -114,9 +118,10 @@ func (t *Tunnel) handleStream(stream net.Conn) {
 	defer PutBuffer(buf1)
 	defer PutBuffer(buf2)
 
-	var responseLogBuf bytes.Buffer
-	responseLogger := &utils.LimitedBuffer{Buf: &responseLogBuf, Limit: constants.MaxLogBufferSize}
-	loggedLocalConn := io.TeeReader(localConn, responseLogger)
+	responseLogBuf := GetBytesBuffer()
+	defer PutBytesBuffer(responseLogBuf)
+	responseCapture := newCaptureWriter(responseLogBuf, captureBodies)
+	loggedLocalConn := io.TeeReader(localConn, responseCapture)
 
 	errChan := make(chan error, 2)
 
@@ -176,7 +181,8 @@ func (t *Tunnel) handleStream(stream net.Conn) {
 	var statusCode int
 
 	// Parse Request
-	reqReader := bufio.NewReader(&requestLogBuf)
+	reqReader := GetBufioReader(requestLogBuf)
+	defer PutBufioReader(reqReader)
 	req, err := http.ReadRequest(reqReader)
 	if err == nil {
 		method = req.Method
@@ -192,8 +198,11 @@ func (t *Tunnel) handleStream(stream net.Conn) {
 			}
 		}
 
-		if b, err := io.ReadAll(req.Body); err == nil && len(b) > 0 {
-			reqBody = string(b)
+		if captureBodies {
+			b, _ := io.ReadAll(req.Body)
+			if len(b) > 0 {
+				reqBody = string(b)
+			}
 		}
 	} else {
 		logStr := requestLogBuf.String()
@@ -208,12 +217,16 @@ func (t *Tunnel) handleStream(stream net.Conn) {
 	}
 
 	// Parse Response
-	respReader := bufio.NewReader(&responseLogBuf)
+	respReader := GetBufioReader(responseLogBuf)
+	defer PutBufioReader(respReader)
 	if resp, err := http.ReadResponse(respReader, req); err == nil {
 		statusCode = resp.StatusCode
 		respHeaders = resp.Header
-		if b, err := io.ReadAll(resp.Body); err == nil && len(b) > 0 {
-			respBody = string(b)
+		if captureBodies {
+			b, _ := io.ReadAll(resp.Body)
+			if len(b) > 0 {
+				respBody = string(b)
+			}
 		}
 	} else {
 		logStr := responseLogBuf.String()
@@ -239,36 +252,38 @@ func (t *Tunnel) handleStream(stream net.Conn) {
 
 	if shouldLog && method != "" {
 		if t.log != nil {
-			go t.log.LogHTTP(method, path, statusCode, duration, userAgent, t.LocalPort)
+			t.log.LogHTTP(method, path, statusCode, duration, userAgent, t.LocalPort)
 		}
 
 		logLine := utils.FormatLog("", method, statusCode, path)
 
-		if t.LogCallback != nil {
-			t.LogCallback(logLine)
+		if cb := t.logCallback(); cb != nil {
+			cb(logLine)
 		}
 	}
 
-	if shouldLog && t.dashboard != nil {
-		go t.dashboard.AddLog(types.HTTPLog{
-			ID:         logID,
-			Method:     method,
-			Path:       path,
-			StatusCode: statusCode,
-			Duration:   duration,
-			Timestamp:  startTime,
-			UserAgent:  userAgent,
-			ClientIP:   clientIP,
-			Request: types.RequestDetails{
-				Headers:     reqHeaders,
-				Body:        reqBody,
-				QueryParams: queryParams,
-			},
-			Response: types.ResponseDetails{
-				Headers: respHeaders,
-				Body:    respBody,
-			},
-		})
+	if shouldLog {
+		if dash := t.currentDashboard(); dash != nil {
+			dash.AddLog(types.HTTPLog{
+				ID:         logID,
+				Method:     method,
+				Path:       path,
+				StatusCode: statusCode,
+				Duration:   duration,
+				Timestamp:  startTime,
+				UserAgent:  userAgent,
+				ClientIP:   clientIP,
+				Request: types.RequestDetails{
+					Headers:     reqHeaders,
+					Body:        reqBody,
+					QueryParams: queryParams,
+				},
+				Response: types.ResponseDetails{
+					Headers: respHeaders,
+					Body:    respBody,
+				},
+			})
+		}
 	}
 }
 
@@ -306,7 +321,7 @@ func (t *Tunnel) HandleWebSocket() error {
 	for {
 		stream, err := session.AcceptStream()
 		if err != nil {
-			if t.isClosed {
+			if t.closed() {
 				return nil
 			}
 			return fmt.Errorf("failed to accept stream: %w", err)
@@ -324,7 +339,7 @@ func (t *Tunnel) Process() error {
 	for {
 		stream, err := t.Session.AcceptStream()
 		if err != nil {
-			if t.isClosed {
+			if t.closed() {
 				return nil
 			}
 			errStr := err.Error()
@@ -413,4 +428,39 @@ func (t *Tunnel) SendStats() {
 	defer stream.Close()
 	stream.Write([]byte{constants.StreamTypeStats})
 	stream.Write(data)
+}
+
+func newCaptureWriter(buf *bytes.Buffer, captureBodies bool) io.Writer {
+	if captureBodies {
+		return &utils.LimitedBuffer{Buf: buf, Limit: constants.MaxLogBufferSize}
+	}
+	return &headerCaptureWriter{buf: buf, limit: constants.MaxLogBufferSize}
+}
+
+// headerCaptureWriter captures only HTTP headers when body capture is disabled.
+type headerCaptureWriter struct {
+	buf   *bytes.Buffer
+	limit int
+	done  bool
+}
+
+func (w *headerCaptureWriter) Write(p []byte) (int, error) {
+	n := len(p)
+	if w.done || n == 0 {
+		return n, nil
+	}
+	if w.limit <= 0 || w.buf.Len() >= w.limit {
+		w.done = true
+		return n, nil
+	}
+	chunk := p
+	if remaining := w.limit - w.buf.Len(); len(chunk) > remaining {
+		chunk = chunk[:remaining]
+	}
+	_, _ = w.buf.Write(chunk)
+	if idx := bytes.Index(w.buf.Bytes(), []byte("\r\n\r\n")); idx >= 0 {
+		w.buf.Truncate(idx + 4)
+		w.done = true
+	}
+	return n, nil
 }

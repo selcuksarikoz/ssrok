@@ -1,6 +1,9 @@
 package session
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 type SessionData struct {
 	ID           string
@@ -23,5 +26,6 @@ type StoreInterface interface {
 	Get(uuid string) (*Session, bool)
 	Delete(uuid string)
 	OnExpire(func(uuid string))
+	KeepAlive(ctx context.Context) error
 	Close() error
 }

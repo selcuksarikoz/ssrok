@@ -14,6 +14,13 @@
       "amd64": "https://github.com/selcuksarikoz/ssrok/releases/download/v0.2.0/ssrok-windows-amd64.exe"
     }
   },
+  "checksums": {
+    "darwin-arm64": "b99d205603fa98b0a97f6f0ed0b5177e119c7ccf30a30b59570af0a341111ba6",
+    "darwin-amd64": "379ea139e01cfcb93377e865e457099ac6b0b1f1ad570687626d044e91ae5850",
+    "linux-arm64": "593d37824b67f6acb93620418e9e6f5dcaa2c0015486ba44ea711deab7233bfb",
+    "linux-amd64": "b1525993fb4e22ad3f9546bbc59c63a5017bd1dfa424ab5566790559da89a09e",
+    "windows-amd64": "bc9dc2c30c60c218030663e730c9a3026bc6e5fc0489a1c1cc6e155d304d757f"
+  },
   "install_brew": "brew install ssrok",
   "install_linux": "curl -fsSL https://github.com/selcuksarikoz/ssrok/releases/download/v0.2.0/ssrok-linux-amd64 -o ssrok && chmod +x ssrok"
 }

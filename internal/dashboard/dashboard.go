@@ -3,10 +3,13 @@ package dashboard
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
+	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,66 +17,101 @@ import (
 	"ssrok/internal/constants"
 	"ssrok/internal/logger"
 	"ssrok/internal/types"
-	"ssrok/internal/ui"
-
-	"github.com/gorilla/websocket"
 )
-
-var upgrader = websocket.Upgrader{
-	CheckOrigin: func(r *http.Request) bool {
-		return true
-	},
-	ReadBufferSize:  constants.DashboardWSReadBuffer,
-	WriteBufferSize: constants.DashboardWSWriteBuffer,
-}
 
 type Dashboard struct {
 	mu             sync.RWMutex
 	logs           []types.HTTPLog
+	logBytes       int
 	maxLogs        int
-	clients        map[*websocket.Conn]bool
-	clientsMu      sync.RWMutex
-	server         *http.Server
-	port           int
-	publicURL      string
-	logger         *logger.Logger
-	logPath        string
+	maxLogBytes    int
 	securityEvents []types.SecurityEvent
-	active         int64 // active tunnel connections
+	active         int64
+
+	port      int
+	publicURL string
+	logger    *logger.Logger
+	logPath   string
+	token     string
+
+	clientsMu sync.RWMutex
+	clients   map[*wsClient]struct{}
+
+	events   chan dashboardEvent
+	stopCh   chan struct{}
+	stopped  bool
+	started  bool
+	workerWG sync.WaitGroup
+	stopOnce sync.Once
+
+	tmplOnce sync.Once
+	tmpl     *template.Template
+	tmplErr  error
+
+	serverMu sync.Mutex
+	server   *http.Server
 }
 
 func New(port int, publicURL string, log *logger.Logger, logPath string) *Dashboard {
 	return &Dashboard{
 		maxLogs:        constants.DashboardMaxLogs,
-		clients:        make(map[*websocket.Conn]bool),
+		maxLogBytes:    constants.DashboardMaxRetainedSize,
+		clients:        make(map[*wsClient]struct{}),
 		port:           port,
 		publicURL:      publicURL,
 		logger:         log,
 		logPath:        logPath,
+		token:          generateAuthToken(),
+		events:         make(chan dashboardEvent, constants.DashboardEventQueueSize),
+		stopCh:         make(chan struct{}),
 		securityEvents: make([]types.SecurityEvent, 0),
 	}
+}
+
+func (d *Dashboard) AuthToken() string {
+	return d.token
 }
 
 func (d *Dashboard) Start() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", d.handleIndex)
-	mux.HandleFunc("/ws", d.handleWebSocket)
-	mux.HandleFunc("/api/logs", d.handleLogs)
-	mux.HandleFunc("/api/stats", d.handleStats)
-	mux.HandleFunc("/api/security", d.handleSecurityEvents)
-	mux.HandleFunc("/public-url", d.handlePublicURL)
+	mux.HandleFunc("/ws", d.requireAuth(d.handleWebSocket))
+	mux.HandleFunc("/api/logs", d.requireAuth(d.handleLogs))
+	mux.HandleFunc("/api/stats", d.requireAuth(d.handleStats))
+	mux.HandleFunc("/api/security", d.requireAuth(d.handleSecurityEvents))
+	mux.HandleFunc("/public-url", d.requireAuth(d.handlePublicURL))
 
-	d.server = &http.Server{
-		Addr:         fmt.Sprintf(":%d", d.port),
-		Handler:      mux,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-		IdleTimeout:  60 * time.Second,
+	addr := net.JoinHostPort(constants.DashboardBindHost, strconv.Itoa(d.port))
+	listener, err := net.Listen("tcp", addr)
+	if err != nil {
+		return fmt.Errorf("dashboard listen on %s: %w", addr, err)
 	}
 
+	server := &http.Server{
+		Addr:              addr,
+		Handler:           d.securityHeaders(d.requireLocalRequest(mux)),
+		ReadTimeout:       10 * time.Second,
+		ReadHeaderTimeout: constants.ReadHeaderTimeout,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	d.serverMu.Lock()
+	if d.server != nil {
+		d.serverMu.Unlock()
+		listener.Close()
+		return fmt.Errorf("dashboard already started")
+	}
+	d.server = server
+	d.serverMu.Unlock()
+
 	go func() {
-		if err := d.server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Printf("Dashboard server error: %v", err)
+		if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if d.logger != nil {
+				d.logger.LogEvent("dashboard server error", d.port)
+			} else {
+				log.Printf("Dashboard server error: %v", err)
+			}
 		}
 	}()
 
@@ -81,23 +119,47 @@ func (d *Dashboard) Start() error {
 }
 
 func (d *Dashboard) Stop() error {
-	if d.server != nil {
+	d.closeAllClients()
+	d.stopWorker()
+
+	d.serverMu.Lock()
+	server := d.server
+	d.server = nil
+	d.serverMu.Unlock()
+
+	if server != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), constants.DashboardShutdownTimeout)
 		defer cancel()
-		return d.server.Shutdown(ctx)
+		return server.Shutdown(ctx)
 	}
 	return nil
 }
 
 func (d *Dashboard) AddLog(logEntry types.HTTPLog) {
+	logEntry = sanitizeLogEntry(logEntry)
+	size := estimateLogBytes(logEntry)
+
 	d.mu.Lock()
 	d.logs = append(d.logs, logEntry)
-	if len(d.logs) > d.maxLogs {
-		d.logs = d.logs[len(d.logs)-d.maxLogs:]
-	}
+	d.logBytes += size
+	d.evictLogsLocked()
+	d.startWorkerLocked()
+	stopped := d.stopped
 	d.mu.Unlock()
 
-	go d.broadcastLog(logEntry)
+	if !stopped {
+		d.enqueueEvent(dashboardEvent{kind: eventLog, logEntry: logEntry})
+	}
+}
+
+func (d *Dashboard) evictLogsLocked() {
+	for len(d.logs) > d.maxLogs || (d.maxLogBytes > 0 && d.logBytes > d.maxLogBytes && len(d.logs) > 0) {
+		d.logBytes -= estimateLogBytes(d.logs[0])
+		d.logs = d.logs[1:]
+	}
+	if d.logBytes < 0 {
+		d.logBytes = 0
+	}
 }
 
 func (d *Dashboard) AddSecurityEvent(event types.SecurityEvent) {
@@ -106,110 +168,12 @@ func (d *Dashboard) AddSecurityEvent(event types.SecurityEvent) {
 	if len(d.securityEvents) > d.maxLogs {
 		d.securityEvents = d.securityEvents[len(d.securityEvents)-d.maxLogs:]
 	}
+	d.startWorkerLocked()
+	stopped := d.stopped
 	d.mu.Unlock()
 
-	go d.broadcastSecurityEvent(event)
-}
-
-func (d *Dashboard) broadcastSecurityEvent(event types.SecurityEvent) {
-	d.clientsMu.RLock()
-	defer d.clientsMu.RUnlock()
-
-	data, err := json.Marshal(map[string]interface{}{"type": "security", "data": event})
-	if err != nil {
-		return
-	}
-
-	for client := range d.clients {
-		if err := client.WriteMessage(websocket.TextMessage, data); err != nil {
-			client.Close()
-			delete(d.clients, client)
-		}
-	}
-}
-
-func (d *Dashboard) broadcastLog(logEntry types.HTTPLog) {
-	d.clientsMu.RLock()
-	defer d.clientsMu.RUnlock()
-
-	data, err := json.Marshal(logEntry)
-	if err != nil {
-		return
-	}
-
-	for client := range d.clients {
-		if err := client.WriteMessage(websocket.TextMessage, data); err != nil {
-			client.Close()
-			delete(d.clients, client)
-		}
-	}
-}
-
-func (d *Dashboard) handleIndex(w http.ResponseWriter, r *http.Request) {
-	layoutContent, err := ui.Templates.ReadFile("layout.html")
-	if err != nil {
-		http.Error(w, "Layout not found", http.StatusInternalServerError)
-		return
-	}
-
-	dashboardContent, err := ui.Templates.ReadFile("dashboard.html")
-	if err != nil {
-		http.Error(w, "Dashboard not found", http.StatusInternalServerError)
-		return
-	}
-
-	t, err := template.New("layout").Parse(string(layoutContent))
-	if err != nil {
-		http.Error(w, "Template parse error", http.StatusInternalServerError)
-		return
-	}
-
-	_, err = t.Parse(string(dashboardContent))
-	if err != nil {
-		http.Error(w, "Dashboard parse error", http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "text/html")
-	if err := t.Execute(w, map[string]string{"Title": "ssrok Dashboard"}); err != nil {
-		log.Printf("Error rendering dashboard: %v", err)
-	}
-}
-
-func (d *Dashboard) handleWebSocket(w http.ResponseWriter, r *http.Request) {
-	conn, err := upgrader.Upgrade(w, r, nil)
-	if err != nil {
-		return
-	}
-	defer conn.Close()
-
-	d.clientsMu.Lock()
-	d.clients[conn] = true
-	d.clientsMu.Unlock()
-
-	defer func() {
-		d.clientsMu.Lock()
-		delete(d.clients, conn)
-		d.clientsMu.Unlock()
-	}()
-
-	d.mu.RLock()
-	logs := make([]types.HTTPLog, len(d.logs))
-	copy(logs, d.logs)
-	d.mu.RUnlock()
-
-	for _, logEntry := range logs {
-		data, _ := json.Marshal(logEntry)
-		if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
-			return
-		}
-	}
-
-	for {
-		_, _, err := conn.ReadMessage()
-		if err != nil {
-			break
-		}
+	if !stopped {
+		d.enqueueEvent(dashboardEvent{kind: eventSecurity, security: event})
 	}
 }
 
@@ -274,5 +238,5 @@ func (d *Dashboard) GetLogPath() string {
 }
 
 func (d *Dashboard) GetURL() string {
-	return fmt.Sprintf("http://localhost:%d", d.port)
+	return fmt.Sprintf("http://%s:%d", constants.DashboardHost, d.port)
 }

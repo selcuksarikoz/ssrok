@@ -3,7 +3,10 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
+	"net"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,16 +23,32 @@ type RedisStore struct {
 	wg       sync.WaitGroup
 }
 
-func NewRedisStore(host, port, username, password string) (*RedisStore, error) {
-	opts := &redis.Options{
-		Addr:     host + ":" + port,
-		Username: username,
-		Password: password,
-		DB:       0,
+func parseRedisOptions(raw string) (*redis.Options, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, errors.New("empty Redis URL")
+	}
+	if strings.Contains(raw, "://") {
+		opts, err := redis.ParseURL(raw)
+		if err != nil {
+			return nil, errors.New("invalid REDIS_HOST URL")
+		}
+		return opts, nil
+	}
+	addr := raw
+	if _, _, err := net.SplitHostPort(addr); err != nil {
+		addr = net.JoinHostPort(addr, "6379")
+	}
+	return &redis.Options{Addr: addr, DB: 0}, nil
+}
+
+func NewRedisStore(redisURL string) (*RedisStore, error) {
+	opts, err := parseRedisOptions(redisURL)
+	if err != nil {
+		return nil, err
 	}
 
 	client := redis.NewClient(opts)
-
 	ctx, cancel := context.WithCancel(context.Background())
 
 	store := &RedisStore{
@@ -39,12 +58,18 @@ func NewRedisStore(host, port, username, password string) (*RedisStore, error) {
 	}
 
 	if err := store.client.Ping(ctx).Err(); err != nil {
+		cancel()
+		_ = client.Close()
 		return nil, err
 	}
 
 	store.startCleanup()
 
 	return store, nil
+}
+
+func (st *RedisStore) Addr() string {
+	return st.client.Options().Addr
 }
 
 func (st *RedisStore) OnExpire(fn func(uuid string)) {
@@ -151,6 +176,10 @@ func (st *RedisStore) Delete(uuid string) {
 	if err := st.client.Del(st.ctx, key).Err(); err != nil {
 		log.Printf("Failed to delete session from Redis: %v", err)
 	}
+}
+
+func (st *RedisStore) KeepAlive(ctx context.Context) error {
+	return st.client.Set(ctx, constants.RedisHealthKey, time.Now().UTC().Format(time.RFC3339Nano), 0).Err()
 }
 
 func (st *RedisStore) Close() error {

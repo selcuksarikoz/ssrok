@@ -41,14 +41,15 @@ func main() {
 		utils.RunUpdate()
 	}
 
-	if utils.CheckForUpdate() {
-		fmt.Printf("  %s %sNew version available! Run 'ssrok -update' to update.%s\n", constants.SymbolConfetti, constants.ColorBlue, constants.ColorReset)
-	}
-
 	if len(os.Args) < 2 {
 		fmt.Println(constants.MsgUsage)
 		fmt.Println(constants.MsgExample)
 		os.Exit(1)
+	}
+
+	// Cached check only; stale cache refreshes in the background.
+	if utils.CheckForUpdate() {
+		fmt.Printf("  %s %sNew version available! Run 'ssrok -update' to update.%s\n", constants.SymbolConfetti, constants.ColorBlue, constants.ColorReset)
 	}
 
 	arg := flag.Arg(0)
@@ -64,11 +65,11 @@ func main() {
 
 	if arg == "screen" {
 		isScreen = true
-		
+
 		screenCmd := flag.NewFlagSet("screen", flag.ExitOnError)
 		fpsFlag := screenCmd.Int("fps", 10, "frames per second for screen share (default: 10)")
 		qualityFlag := screenCmd.Int("quality", 60, "jpeg quality for screen share 1-100 (default: 60)")
-		
+
 		// Parse flags after "screen"
 		screenArgs := []string{}
 		for i, a := range os.Args {

@@ -22,6 +22,7 @@ type Tunnel struct {
 	isClosed         bool
 	log              *logger.Logger
 	localAddr        string
+	cbMu             sync.RWMutex
 	LogCallback      func(string)
 	SecurityCallback func(string)
 	dashboard        *dashboard.Dashboard
@@ -58,7 +59,51 @@ func (t *Tunnel) Logger() *logger.Logger {
 
 // SetDashboard attaches a dashboard to the tunnel
 func (t *Tunnel) SetDashboard(d *dashboard.Dashboard) {
+	t.cbMu.Lock()
 	t.dashboard = d
+	t.cbMu.Unlock()
+}
+
+func (t *Tunnel) currentDashboard() *dashboard.Dashboard {
+	t.cbMu.RLock()
+	d := t.dashboard
+	t.cbMu.RUnlock()
+	return d
+}
+
+// SetLogCallback updates the log callback under lock.
+func (t *Tunnel) SetLogCallback(fn func(string)) {
+	t.cbMu.Lock()
+	t.LogCallback = fn
+	t.cbMu.Unlock()
+}
+
+// SetSecurityCallback updates the security callback under lock.
+func (t *Tunnel) SetSecurityCallback(fn func(string)) {
+	t.cbMu.Lock()
+	t.SecurityCallback = fn
+	t.cbMu.Unlock()
+}
+
+func (t *Tunnel) logCallback() func(string) {
+	t.cbMu.RLock()
+	fn := t.LogCallback
+	t.cbMu.RUnlock()
+	return fn
+}
+
+func (t *Tunnel) securityCallback() func(string) {
+	t.cbMu.RLock()
+	fn := t.SecurityCallback
+	t.cbMu.RUnlock()
+	return fn
+}
+
+func (t *Tunnel) closed() bool {
+	t.mu.RLock()
+	closed := t.isClosed
+	t.mu.RUnlock()
+	return closed
 }
 
 // GetLogPath returns the path to the tunnel log file

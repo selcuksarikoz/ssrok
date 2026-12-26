@@ -41,7 +41,8 @@
             class="bg-gray-900 border border-gray-600 rounded-md px-3 py-1.5 text-sm text-brand-400 font-mono flex-1 sm:w-80 focus:outline-none focus:border-brand-500"
           />
           <button
-            onclick="copyUrl('publicUrl')"
+            id="copyPublicUrlBtn"
+            type="button"
             class="bg-gray-700 hover:bg-gray-600 text-gray-200 px-3 py-1.5 rounded-md text-sm transition-colors"
           >
             Copy
@@ -119,14 +120,14 @@
     >
       <div class="flex border-b border-gray-700" id="detailTabs">
         <button
-          onclick="switchTab('request')"
+          type="button"
           class="flex-1 px-4 py-3 text-sm font-medium text-gray-400 hover:text-white hover:bg-gray-700/50 transition-colors tab-btn active border-b-2 border-brand-500 text-brand-400 bg-gray-800/50"
           data-tab="request"
         >
           Request
         </button>
         <button
-          onclick="switchTab('response')"
+          type="button"
           class="flex-1 px-4 py-3 text-sm font-medium text-gray-400 hover:text-white hover:bg-gray-700/50 transition-colors tab-btn"
           data-tab="response"
         >
@@ -218,13 +219,14 @@
       .reverse()
       .forEach((log, idx) => {
         const num = logs.length - idx;
-        const methodClass = log.method.toLowerCase();
+        const numericStatus = Number(log.status_code) || 0;
+        const methodClass = String(log.method || "").toLowerCase();
         const statusClass =
-          log.status_code >= 200 && log.status_code < 300
+          numericStatus >= 200 && numericStatus < 300
             ? "bg-green-900 text-green-300"
-            : log.status_code >= 400
+            : numericStatus >= 400
               ? "bg-red-900 text-red-300"
-              : log.status_code >= 300
+              : numericStatus >= 300
                 ? "bg-yellow-900 text-yellow-300"
                 : "bg-gray-700 text-gray-300";
         const methodColor =
@@ -242,15 +244,20 @@
           selectedLog && selectedLog.id === log.id
             ? "bg-brand-900/30 border-l-2 border-brand-500"
             : "hover:bg-gray-800 border-l-2 border-transparent";
+        const logId = escapeHtml(log.id);
+        const method = escapeHtml(log.method);
+        const path = escapeHtml(log.path);
+        const status = escapeHtml(log.status_code);
+        const safeTime = escapeHtml(time);
 
         html += `
-            <div class="px-4 py-3 border-b border-gray-700/50 cursor-pointer transition-colors ${selected}" onclick="selectLog('${log.id}')">
+            <div class="px-4 py-3 border-b border-gray-700/50 cursor-pointer transition-colors ${selected}" data-log-id="${logId}">
                 <div class="flex items-center gap-4">
                     <span class="text-gray-500 text-xs w-6">${num}</span>
-                    <span class="font-mono font-semibold ${methodColor} w-16">${log.method}</span>
-                    <span class="text-gray-200 truncate flex-1" title="${log.path}">${log.path}</span>
-                    <span class="px-2 py-0.5 rounded text-xs font-mono ${statusClass}">${log.status_code}</span>
-                    <span class="text-gray-500 text-xs w-20 text-right">${time}</span>
+                    <span class="font-mono font-semibold ${methodColor} w-16">${method}</span>
+                    <span class="text-gray-200 truncate flex-1" title="${path}">${path}</span>
+                    <span class="px-2 py-0.5 rounded text-xs font-mono ${statusClass}">${status}</span>
+                    <span class="text-gray-500 text-xs w-20 text-right">${safeTime}</span>
                 </div>
             </div>`;
       });
@@ -264,11 +271,28 @@
     renderDetail();
   }
 
+  function escapeHtml(text) {
+    if (text === null || text === undefined) return "";
+    return String(text)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
+  function formatHeaderValue(value) {
+    if (Array.isArray(value)) {
+      return value.map((item) => String(item ?? "")).join(", ");
+    }
+    return String(value ?? "");
+  }
+
   function formatBody(body, headers) {
     if (!body) return "";
 
     const contentType = getHeader(headers, "content-type") || "";
-    let isJson = contentType.includes("application/json");
+    let isJson = String(contentType).includes("application/json");
 
     // Heuristic check for JSON
     if (
@@ -299,7 +323,8 @@
       (h) => h.toLowerCase() === key.toLowerCase(),
     );
     if (!k) return null;
-    return headers[k][0]; // Assuming array
+    const value = headers[k];
+    return Array.isArray(value) ? value[0] : value;
   }
 
   function renderDetail() {
@@ -327,8 +352,8 @@
         .map(
           ([k, v]) => `
                 <div class="flex justify-between border-b border-gray-700/50 py-1 last:border-0">
-                    <span class="text-brand-400 font-mono text-xs">${k}</span>
-                    <span class="text-gray-300 font-mono text-xs break-all text-right pl-4 select-all">${(v || []).join(", ")}</span>
+                    <span class="text-brand-400 font-mono text-xs">${escapeHtml(k)}</span>
+                    <span class="text-gray-300 font-mono text-xs break-all text-right pl-4 select-all">${escapeHtml(formatHeaderValue(v))}</span>
                 </div>`,
         )
         .join("");
@@ -337,21 +362,28 @@
         .map(
           ([k, v]) => `
                 <div class="flex justify-between border-b border-gray-700/50 py-1 last:border-0">
-                    <span class="text-brand-400 font-mono text-xs">${k}</span>
-                    <span class="text-gray-300 font-mono text-xs break-all text-right pl-4 select-all">${(v || []).join(", ")}</span>
+                    <span class="text-brand-400 font-mono text-xs">${escapeHtml(k)}</span>
+                    <span class="text-gray-300 font-mono text-xs break-all text-right pl-4 select-all">${escapeHtml(formatHeaderValue(v))}</span>
                 </div>`,
         )
         .join("");
+
+      const method = escapeHtml(selectedLog.method);
+      const path = escapeHtml(selectedLog.path);
+      const clientIp = escapeHtml(selectedLog.client_ip || "N/A");
+      const timestamp = escapeHtml(
+        new Date(selectedLog.timestamp).toLocaleString(),
+      );
 
       content.innerHTML = `
                 <div class="space-y-6">
                     <div>
                          <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">General</h4>
                          <div class="bg-gray-800 rounded-lg p-3 space-y-2 text-sm">
-                            <div class="flex justify-between"><span class="text-gray-400">Method</span> <span class="text-white font-mono">${selectedLog.method}</span></div>
-                            <div class="flex justify-between"><span class="text-gray-400">Path</span> <span class="text-white font-mono break-all">${selectedLog.path}</span></div>
-                            <div class="flex justify-between"><span class="text-gray-400">Client IP</span> <span class="text-white font-mono">${selectedLog.client_ip || "N/A"}</span></div>
-                            <div class="flex justify-between"><span class="text-gray-400">Time</span> <span class="text-white">${new Date(selectedLog.timestamp).toLocaleString()}</span></div>
+                            <div class="flex justify-between"><span class="text-gray-400">Method</span> <span class="text-white font-mono">${method}</span></div>
+                            <div class="flex justify-between"><span class="text-gray-400">Path</span> <span class="text-white font-mono break-all">${path}</span></div>
+                            <div class="flex justify-between"><span class="text-gray-400">Client IP</span> <span class="text-white font-mono">${clientIp}</span></div>
+                            <div class="flex justify-between"><span class="text-gray-400">Time</span> <span class="text-white">${timestamp}</span></div>
                          </div>
                     </div>
 
@@ -391,14 +423,19 @@
       const headers =
         (selectedLog.response && selectedLog.response.headers) || {};
       const body = (selectedLog.response && selectedLog.response.body) || "";
-      const duration = (selectedLog.duration / 1000000).toFixed(2);
+      const durationValue = Number(selectedLog.duration);
+      const duration = Number.isFinite(durationValue)
+        ? (durationValue / 1000000).toFixed(2)
+        : "0.00";
+      const statusCode = escapeHtml(selectedLog.status_code);
+      const numericStatus = Number(selectedLog.status_code) || 0;
 
       let headersHtml = Object.entries(headers)
         .map(
           ([k, v]) => `
                 <div class="flex justify-between border-b border-gray-700/50 py-1 last:border-0">
-                    <span class="text-brand-400 font-mono text-xs">${k}</span>
-                    <span class="text-gray-300 font-mono text-xs break-all text-right pl-4 select-all">${(v || []).join(", ")}</span>
+                    <span class="text-brand-400 font-mono text-xs">${escapeHtml(k)}</span>
+                    <span class="text-gray-300 font-mono text-xs break-all text-right pl-4 select-all">${escapeHtml(formatHeaderValue(v))}</span>
                 </div>`,
         )
         .join("");
@@ -408,8 +445,8 @@
                     <div>
                          <h4 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">General</h4>
                          <div class="bg-gray-800 rounded-lg p-3 space-y-2 text-sm">
-                            <div class="flex justify-between"><span class="text-gray-400">Status</span> <span class="font-mono font-bold ${getStatusColor(selectedLog.status_code)}">${selectedLog.status_code}</span></div>
-                            <div class="flex justify-between"><span class="text-gray-400">Duration</span> <span class="text-white font-mono">${duration}ms</span></div>
+                            <div class="flex justify-between"><span class="text-gray-400">Status</span> <span class="font-mono font-bold ${getStatusColor(numericStatus)}">${statusCode}</span></div>
+                            <div class="flex justify-between"><span class="text-gray-400">Duration</span> <span class="text-white font-mono">${escapeHtml(duration)}ms</span></div>
                          </div>
                     </div>
 
@@ -435,17 +472,8 @@
     }
   }
 
-  function escapeHtml(text) {
-    if (!text) return "";
-    return text
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#039;");
-  }
-
   function getStatusColor(code) {
+    code = Number(code) || 0;
     if (code >= 200 && code < 300) return "text-green-400";
     if (code >= 400) return "text-red-400";
     return "text-yellow-400";
@@ -501,6 +529,23 @@
   }
 
   // Initialize
+  const copyButton = document.getElementById("copyPublicUrlBtn");
+  if (copyButton) {
+    copyButton.addEventListener("click", () => copyUrl("publicUrl"));
+  }
+  document.querySelectorAll(".tab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+  const logTable = document.getElementById("logTable");
+  if (logTable) {
+    logTable.addEventListener("click", (event) => {
+      if (!(event.target instanceof Element)) return;
+      const row = event.target.closest("[data-log-id]");
+      if (row) {
+        selectLog(row.dataset.logId);
+      }
+    });
+  }
   connect();
   loadPublicUrl();
   setInterval(() => {

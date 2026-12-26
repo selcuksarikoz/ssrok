@@ -87,6 +87,7 @@ func (s *Server) Run() {
 	keyFile := utils.GetEnv("SSROK_KEY_FILE", "certs/server.key")
 
 	mux := http.NewServeMux()
+	mux.HandleFunc(constants.EndpointHealthy, s.HandleHealthy)
 	mux.HandleFunc(constants.EndpointRegister, s.HandleRegister)
 	mux.HandleFunc(constants.EndpointWebSocket, s.HandleWebSocket)
 	mux.HandleFunc(constants.EndpointRoot, s.HandleTunnel)

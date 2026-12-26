@@ -117,6 +117,13 @@ cat > version.json << EOF
       "amd64": "https://github.com/selcuksarikoz/ssrok/releases/download/v$NEW_VERSION/ssrok-windows-amd64.exe"
     }
   },
+  "checksums": {
+    "darwin-arm64": "$SHA256_DARWIN_ARM64",
+    "darwin-amd64": "$SHA256_DARWIN_AMD64",
+    "linux-arm64": "$SHA256_LINUX_ARM64",
+    "linux-amd64": "$SHA256_LINUX_AMD64",
+    "windows-amd64": "$SHA256_WINDOWS_AMD64"
+  },
   "install_brew": "brew install ssrok",
   "install_linux": "curl -fsSL https://github.com/selcuksarikoz/ssrok/releases/download/v$NEW_VERSION/ssrok-linux-amd64 -o ssrok && chmod +x ssrok"
 }

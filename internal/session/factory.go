@@ -7,27 +7,20 @@ import (
 )
 
 const (
-	EnvRedisHost     = "REDIS_HOST"
-	EnvRedisPort     = "REDIS_PORT"
-	EnvRedisUser     = "REDIS_USERNAME"
-	EnvRedisPassword = "REDIS_PASSWORD"
+	EnvRedisHost = "REDIS_HOST"
 )
 
 func NewStore() (StoreInterface, error) {
-	redisHost := utils.GetEnv(EnvRedisHost, "")
+	redisURL := utils.GetEnv(EnvRedisHost, "")
 
-	if redisHost != "" {
-		redisPort := utils.GetEnv(EnvRedisPort, "6379")
-		redisUser := utils.GetEnv(EnvRedisUser, "")
-		redisPassword := utils.GetEnv(EnvRedisPassword, "")
-
-		store, err := NewRedisStore(redisHost, redisPort, redisUser, redisPassword)
+	if redisURL != "" {
+		store, err := NewRedisStore(redisURL)
 		if err != nil {
 			log.Printf("⚠️  Redis connection failed: %v", err)
 			log.Println("💾 Falling back to in-memory session store")
 			return NewMemoryStore(), nil
 		}
-		log.Printf("💾 Using Redis session store: %s:%s", redisHost, redisPort)
+		log.Printf("💾 Using Redis session store: %s", store.Addr())
 		return store, nil
 	}
 

@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"log"
 	"sync"
 	"time"
@@ -196,6 +197,10 @@ func (st *MemoryStore) Delete(uuid string) {
 		session.StaticAssetWindow = nil
 	}
 	st.sessions.Delete(uuid)
+}
+
+func (st *MemoryStore) KeepAlive(ctx context.Context) error {
+	return nil
 }
 
 func (st *MemoryStore) Close() error {

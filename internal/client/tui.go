@@ -1,19 +1,16 @@
 package client
 
 import (
-	"encoding/json"
+	"context"
 	"fmt"
 	"net/http"
 	"os"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
-
-	"github.com/skip2/go-qrcode"
 
 	"ssrok/internal/constants"
 	"ssrok/internal/tunnel"
-	"ssrok/internal/utils"
 )
 
 const (
@@ -27,126 +24,204 @@ const (
 	ColorPurple = constants.ColorPurple
 )
 
+const (
+	maxTUIErrorMessage = 300
+	maxTUIHintWidth    = 240
+)
+
+const (
+	tuiRefreshInterval = time.Second
+	resizeDebounce     = 150 * time.Millisecond
+)
+
+type TUIOptions struct {
+	Tunnel              *tunnel.Tunnel
+	PublicURL           string
+	MagicURL            string
+	DashboardDisplayURL string
+	DashboardPollURL    string
+	DashboardToken      string
+	DashboardAvailable  bool
+	ExpiresAt           time.Time
+	DurationDisplay     string
+	Errors              <-chan error
+}
+
 func PrintBanner() {
+	color := colorEnabled()
+	version := sanitizeLine(constants.Version, 32)
 	fmt.Println()
-	fmt.Printf("  %s%sssrok%s %sv%s%s\n", constants.ColorBold, constants.ColorCyan, constants.ColorReset, constants.ColorBold, constants.Version, constants.ColorReset)
-	fmt.Printf("  %sSecure Ephemeral Reverse Proxy%s\n", constants.ColorDim, constants.ColorReset)
-	fmt.Printf("  %s⚠️  This is a proxy - cannot verify request source. Handle with caution.%s\n", ColorYellow, ColorReset)
+	fmt.Printf("  %s %s\n",
+		style(color, constants.ColorBold+constants.ColorCyan, "ssrok"),
+		style(color, constants.ColorBold, "v"+version))
+	fmt.Printf("  %s\n", style(color, constants.ColorDim, "Secure Ephemeral Reverse Proxy"))
+	fmt.Printf("  %s\n", style(color, constants.ColorYellow, "⚠️  This is a proxy - cannot verify request source. Handle with caution."))
 	fmt.Println()
 }
 
 func PrintHint(text string) {
-	fmt.Printf("  %s%s%s\n", ColorDim, text, ColorReset)
+	width := terminalWidth() - 2
+	if width > maxTUIHintWidth {
+		width = maxTUIHintWidth
+	}
+	if width < 1 {
+		width = 1
+	}
+	text = sanitizeLine(text, width)
+	fmt.Printf("  %s\n", style(colorEnabled(), constants.ColorDim, text))
 }
 
 func PrintStep(number int, text string) {
-	fmt.Printf("  %s%s▸%s %s\n", ColorBold, ColorCyan, ColorReset, text)
+	color := colorEnabled()
+	text = sanitizeLine(text, terminalWidth()-8)
+	fmt.Printf("  %s %s\n", style(color, constants.ColorBold+constants.ColorCyan, "▸"), text)
 }
 
 func PrintField(label, value, valueColor string) {
-	fmt.Printf("  %s%-12s%s %s%s%s\n", ColorDim, label, ColorReset, valueColor, value, ColorReset)
+	fmt.Println(formatField(label, value, valueColor, terminalWidth(), colorEnabled()))
 }
 
 func PrintSep() {
-	fmt.Printf("  %s%s%s\n", ColorDim, strings.Repeat("─", 50), ColorReset)
+	width := terminalWidth() - 2
+	if width < 1 {
+		width = 1
+	}
+	fmt.Printf("  %s\n", style(colorEnabled(), constants.ColorDim, strings.Repeat("─", width)))
 }
 
-func StartTUI(t *tunnel.Tunnel, publicURL, magicURL, dashboardURL, expiresAt, durationDisplay string) {
-	fmt.Print("\033?25l")
-	fmt.Print("\033[2J")
+func PrintError(text string) {
+	width := terminalWidth() - 4
+	if width < 1 {
+		width = 1
+	}
+	text = sanitizeLine(text, width)
+	fmt.Printf("  %s\n", style(colorEnabled(), constants.ColorRed, text))
+}
 
-	qr, _ := qrcode.New(magicURL, qrcode.Low)
-	qr.DisableBorder = true
-	qrStr := qr.ToSmallString(false)
+func StartTUI(opts TUIOptions) {
+	useANSI, useColor := terminalCapabilities()
+	width, height := terminalSize()
+	state := newTUIState(opts, useANSI, useColor, width, height)
+	renderer := newTUIRenderer(os.Stdout, state)
 
-	ticker := time.NewTicker(200 * time.Millisecond)
-	sigChan := make(chan os.Signal, 1)
+	var (
+		exitMessage string
+		recovered   any
+		stopSignals func()
+		ticker      *time.Ticker
+		resizeTimer *time.Timer
+		statsWG     sync.WaitGroup
+	)
 
-	winchChan := setupSignals(sigChan)
-
-	dashStatsChan := make(chan int64, 1)
-	go func() {
-		for {
-			select {
-			case <-sigChan:
-				return
-			case <-time.After(2 * time.Second):
-				resp, err := http.Get(fmt.Sprintf("http://%s/api/stats", dashboardURL))
-				if err == nil {
-					var stats map[string]interface{}
-					if json.NewDecoder(resp.Body).Decode(&stats) == nil {
-						if v, ok := stats["active_requests"].(float64); ok {
-							select {
-							case dashStatsChan <- int64(v):
-							default:
-							}
-						}
-					}
-					resp.Body.Close()
-				}
-			}
+	defer func() {
+		if r := recover(); r != nil {
+			recovered = r
+		}
+		if resizeTimer != nil {
+			resizeTimer.Stop()
+		}
+		if ticker != nil {
+			ticker.Stop()
+		}
+		statsWG.Wait()
+		if stopSignals != nil {
+			stopSignals()
+		}
+		if opts.Tunnel != nil {
+			_ = opts.Tunnel.Close()
+		}
+		renderer.Restore()
+		switch {
+		case recovered != nil:
+			writePlainLine(os.Stderr, "Unexpected error: "+sanitizeLine(fmt.Sprint(recovered), maxTUIErrorMessage), maxTUIErrorMessage)
+		case exitMessage != "":
+			writePlainLine(os.Stdout, exitMessage, maxTUIErrorMessage)
 		}
 	}()
 
-	defer func() {
-		ticker.Stop()
-		t.Close()
-		fmt.Print("\033[?25h")
-		fmt.Println()
-		fmt.Printf("  %s● disconnected%s\n", ColorRed, ColorReset)
-	}()
+	renderer.Enter()
+
+	var sigChan, winchChan <-chan os.Signal
+	sigChan, winchChan, stopSignals = setupSignals()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	dashStatsChan := make(chan int64, 1)
+	if opts.DashboardAvailable && opts.DashboardPollURL != "" {
+		client := &http.Client{Timeout: dashboardStatsTimeout}
+		statsWG.Add(1)
+		go func() {
+			defer statsWG.Done()
+			runStatsPoller(ctx, client, opts.DashboardPollURL, opts.DashboardToken, dashboardStatsInterval, dashStatsChan)
+		}()
+	}
+
+	ticker = time.NewTicker(tuiRefreshInterval)
+	var resizeC <-chan time.Time
+	cache := newDashboardStatsCache(dashboardStatsTTL)
+
+	now := time.Now()
+	renderer.Render(now, cache.active(now), true)
 
 	for {
 		select {
-		case activeDash := <-dashStatsChan:
-			RenderTUI(t, publicURL, magicURL, qrStr, dashboardURL, expiresAt, durationDisplay, activeDash, false)
-		case <-ticker.C:
-			RenderTUI(t, publicURL, magicURL, qrStr, dashboardURL, expiresAt, durationDisplay, 0, false)
-		case <-winchChan:
-			RenderTUI(t, publicURL, magicURL, qrStr, dashboardURL, expiresAt, durationDisplay, 0, true)
 		case <-sigChan:
+			exitMessage = "Disconnected"
 			return
+		case err, ok := <-opts.Errors:
+			if !ok || err == nil {
+				exitMessage = "Server closed the connection"
+			} else {
+				exitMessage = formatTunnelError(err)
+			}
+			return
+		case value := <-dashStatsChan:
+			now = time.Now()
+			cache.update(value, now)
+			renderer.Render(now, cache.active(now), false)
+		case <-winchChan:
+			if resizeTimer == nil {
+				resizeTimer = time.NewTimer(resizeDebounce)
+			} else {
+				if !resizeTimer.Stop() {
+					select {
+					case <-resizeTimer.C:
+					default:
+					}
+				}
+				resizeTimer.Reset(resizeDebounce)
+			}
+			resizeC = resizeTimer.C
+		case <-resizeC:
+			resizeC = nil
+			now = time.Now()
+			w, h := terminalSize()
+			state.resize(w, h)
+			renderer.Render(now, cache.active(now), true)
+		case <-ticker.C:
+			now = time.Now()
+			if w, h, ok := getTerminalSize(os.Stdout); ok && (w != state.width || h != state.height) {
+				state.resize(w, h)
+				renderer.Render(now, cache.active(now), true)
+				continue
+			}
+			if !opts.ExpiresAt.IsZero() && !now.Before(opts.ExpiresAt) {
+				renderer.Render(now, cache.active(now), false)
+				exitMessage = "Session expired"
+				return
+			}
+			renderer.Render(now, cache.active(now), false)
 		}
 	}
 }
 
-func RenderTUI(t *tunnel.Tunnel, publicURL, magicURL, qrStr, dashboardURL, expiresAt, durationDisplay string, activeFromDash int64, clearScreen bool) {
-	if clearScreen {
-		fmt.Print("\033[2J")
+func formatTunnelError(err error) string {
+	if err == nil {
+		return "Server closed the connection"
 	}
-	fmt.Print("\033[H")
-
-	fmt.Printf("  %s%sssrok%s %sv%s%s\n", constants.ColorBold, constants.ColorCyan, constants.ColorReset, constants.ColorBold, constants.Version, constants.ColorReset)
-	fmt.Printf("  %sSecure Ephemeral Reverse Proxy%s\n", constants.ColorDim, ColorReset)
-	fmt.Println()
-
-	bytesIn := atomic.LoadInt64(&t.BytesIn)
-	bytesOut := atomic.LoadInt64(&t.BytesOut)
-	totalReqs := atomic.LoadInt64(&t.TotalReqs)
-	activeConns := atomic.LoadInt64(&t.ActiveConns)
-	blocked := atomic.LoadInt64(&t.Blocked)
-	rateLimited := atomic.LoadInt64(&t.RateLimited)
-	if activeFromDash > activeConns {
-		activeConns = activeFromDash
+	msg := sanitizeLine(err.Error(), maxTUIErrorMessage)
+	if strings.Contains(strings.ToLower(msg), "server closed") {
+		return "Server closed the connection"
 	}
-
-	fmt.Printf("  %sRecved:%s %s%8s%s  %sSent:%s %s%8s%s  %sReq:%s %s%8d%s\n",
-		ColorDim, ColorReset, ColorBold, utils.FormatBytes(bytesIn), ColorReset,
-		ColorDim, ColorReset, ColorBold, utils.FormatBytes(bytesOut), ColorReset,
-		ColorDim, ColorReset, ColorBold, totalReqs, ColorReset)
-	fmt.Printf("  %sActive:%s %s%8d%s  %sBlocked:%s %s%8d%s  %sRateLimit:%s %s%8d%s\n",
-		ColorDim, ColorReset, ColorBold, activeConns, ColorReset,
-		ColorDim, ColorReset, ColorBold, blocked, ColorReset,
-		ColorDim, ColorReset, ColorBold, rateLimited, ColorReset)
-	fmt.Println()
-	PrintField("magic url", magicURL, ColorCyan)
-	PrintField("public url", publicURL, ColorYellow)
-	PrintField("dashboard", dashboardURL, ColorPurple)
-	PrintField("expires", fmt.Sprintf("%s (%s)", expiresAt, durationDisplay), ColorReset)
-
-	fmt.Println()
-	fmt.Print(qrStr)
-	fmt.Println()
-
-	fmt.Print("\033[J")
+	return "Error: " + msg
 }

@@ -73,7 +73,7 @@ const (
 	MaxBodySize         = 100 * 1024 * 1024 // 100MB
 	MaxConfigBodySize   = 1024              // 1KB for config/register
 	MaxAuthBodySize     = 4096              // 4KB for login forms
-	MaxLogBufferSize    = 1024 * 1024       // 1MB per request/response for logging
+	MaxLogBufferSize    = 64 * 1024         // 64KB per request/response capture
 	RequestTimeout      = 30 * time.Second
 )
 
@@ -106,6 +106,7 @@ const (
 	EndpointRoot      = "/"
 	EndpointRegister  = "/register"
 	EndpointWebSocket = "/ws/"
+	EndpointHealthy   = "/healthy"
 	CookieUUIDContext = "uuid"
 )
 
@@ -165,11 +166,25 @@ var (
 
 const (
 	DashboardHost            = "localhost"
+	DashboardBindHost        = "127.0.0.1"
 	DashboardPort            = 31331
 	DashboardMaxLogs         = 1000
 	DashboardWSReadBuffer    = 1024
 	DashboardWSWriteBuffer   = 1024
 	DashboardShutdownTimeout = 5 * time.Second
+	DashboardAuthCookieName  = "ssrok_dashboard_token"
+	DashboardAuthHeader      = "X-Dashboard-Token"
+	DashboardTokenBytes      = 32
+	DashboardEventQueueSize  = 256
+	DashboardWriteTimeout    = 5 * time.Second
+	// DashboardCaptureBodiesEnv disables request/response body capture when set to
+	// 0, false, no, off, or disabled. Body capture is enabled by default.
+	DashboardCaptureBodiesEnv = "SSROK_DASHBOARD_CAPTURE_BODIES"
+	// Bodies larger than DashboardMaxBodyBytes are deterministically truncated to
+	// the first DashboardMaxBodyBytes bytes plus a marker; retained logs are then
+	// bounded by DashboardMaxRetainedSize with oldest entries evicted first.
+	DashboardMaxBodyBytes    = 32 * 1024
+	DashboardMaxRetainedSize = 8 * 1024 * 1024
 )
 
 const (
@@ -192,6 +207,11 @@ const (
 const (
 	RedisKeyPrefix   = "ssrok:session:"
 	RedisKeyTTLField = "ttl"
+	RedisHealthKey   = "ssrok:health:last"
+)
+
+const (
+	HealthCheckTimeout = 3 * time.Second
 )
 
 const (
